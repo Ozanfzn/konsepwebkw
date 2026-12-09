@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Database Pertanahan - Pencarian & Manajemen Hak</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        excelBlue: '#3b6ea5',
+                        excelBlueDark: '#2c5480',
+                        excelBlueLight: '#eef4fa',
+                        excelBorder: '#cbd5e1',
+                        excelCellBorder: '#94a3b8',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar for spreadsheet feel */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Excel Green Triangle indicator for text-formatted numbers like NIB */
+        .excel-green-triangle {
+            position: relative;
+        }
+        .excel-green-triangle::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 0;
+            height: 0;
+            border-style: solid;
+            border-width: 6px 6px 0 0;
+            border-color: #16a34a transparent transparent transparent;
+        }
+
+        /* Crisp table grid borders matching the screenshot */
+        .excel-grid-table {
+            border-collapse: collapse;
+        }
+        .excel-grid-table th {
+            border: 1px solid #2b527c;
+        }
+        .excel-grid-table td {
+            border: 1px solid #334155;
+        }
+        .excel-grid-table tbody tr:hover {
+            background-color: #f0f7ff;
+        }
+        .excel-grid-table tbody tr.selected-row {
+            background-color: #dbeafe;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans min-h-screen flex flex-col">
+
+    <!-- Top Application Bar -->
+    <header class="bg-white border-b border-slate-300 shadow-sm sticky top-0 z-30">
+        <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-3">
+            <!-- Top Row: Search Box (Inspired by Excel screenshot's White Box + Blue "Cari" bar) -->
+            <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                
+                <!-- Excel-style Dual Search Bar -->
+                <div class="flex items-stretch w-full lg:max-w-2xl shadow-sm rounded-lg overflow-hidden border border-slate-400 bg-white focus-within:ring-2 focus-within:ring-excelBlue focus-within:border-excelBlue transition-all">
+                    <div class="relative flex-1 flex items-center bg-white">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 ml-3 shrink-0"></i>
+                        <input 
+                            type="text" 
+                            id="searchInput" 
+                            placeholder="Ketik Nomor Hak, NIB, Luas, KW, atau Nama Pemilik..." 
+                            class="w-full py-2 px-3 text-sm text-slate-900 placeholder-slate-400 focus:outline-none bg-transparent"
+                            autocomplete="off"
+                        >
+                        <button 
+                            id="clearSearchBtn" 
+                            type="button" 
+                            title="Hapus pencarian"
+                            class="hidden p-1.5 mr-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 transition-colors"
+                        >
+                            <i data-lucide="x" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                    <button 
+                        type="button" 
+                        id="searchBtn"
+                        class="bg-excelBlue hover:bg-excelBlueDark text-white font-semibold text-sm px-6 sm:px-8 flex items-center justify-center gap-2 border-l border-slate-400 transition-colors cursor-pointer select-none"
+                    >
+                        <span>Cari</span>
+                    </button>
+                </div>
+
+                <!-- Action Toolbar -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <button 
+                        type="button" 
+                        onclick="openModal('addModal')"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 bg-excelBlue hover:bg-excelBlueDark text-white text-xs sm:text-sm font-medium rounded-lg shadow-sm transition-colors cursor-pointer"
+                    >
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>Tambah Data</span>
+                    </button>
+
+                    <button 
+                        type="button" 
+                        onclick="openModal('importModal')"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs sm:text-sm font-medium rounded-lg shadow-sm transition-colors cursor-pointer"
+                    >
+                        <i data-lucide="file-spreadsheet" class="w-4 h-4 text-emerald-600"></i>
+                        <span>Import / Paste Excel</span>
+                    </button>
+
+                    <button 
+                        type="button" 
+                        onclick="exportToCSV()"
+                        class="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 text-xs sm:text-sm font-medium rounded-lg shadow-sm transition-colors cursor-pointer"
+                    >
+                        <i data-lucide="download" class="w-4 h-4 text-excelBlue"></i>
+                        <span>Export CSV</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Second Row: "Link Google Form" (Exact match from screenshot) + Quick Stats & Filters -->
+            <div class="mt-3 pt-2.5 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div class="flex flex-wrap items-center gap-3">
+                    <!-- Link Google Form -->
+                    <div class="inline-flex items-center gap-1.5 bg-sky-50 border border-sky-200 px-2.5 py-1 rounded-md">
+                        <a 
+                            id="googleFormAnchor" 
+                            href="https://forms.gle/FSWrB3gpXKpmFHtv9" 
+                            target="_blank" 
+                            rel="noopener noreferrer"
+                            class="text-sky-500 hover:text-sky-700 hover:underline font-medium text-sm flex items-center gap-1.5 transition-colors"
+                        >
+                            <span>Link Google Form</span>
+                            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        </a>
+                        <button 
+                            type="button" 
+                            onclick="openGoogleFormSettings()"
+                            title="Atur URL Google Form"
+                            class="ml-1 p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-sky-100 transition-colors cursor-pointer"
+                        >
+                            <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+
+                    <!-- Quick Column Filters -->
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                        <select 
+                            id="filterKW" 
+                            class="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-excelBlue cursor-pointer"
+                        >
+                            <option value="ALL">Semua KW</option>
+                            <option value="KW5">KW5</option>
+                            <option value="KW6">KW6</option>
+                        </select>
+
+                        <select 
+                            id="filterNIB" 
+                            class="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-700 font-medium focus:outline-none focus:border-excelBlue cursor-pointer"
+                        >
+                            <option value="ALL">Semua NIB</option>
+                            <option value="FILLED">NIB Terisi</option>
+                            <option value="EMPTY">NIB Kosong</option>
+                        </select>
+
+                        <button 
+                            type="button" 
+                            id="resetFiltersBtn"
+                            onclick="resetAllFilters()"
+                            class="hidden text-xs text-rose-600 hover:text-rose-800 font-medium px-2 py-1 rounded hover:bg-rose-50 transition-colors cursor-pointer"
+                        >
+                            Reset Filter
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Summary Stats Strip -->
+                <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
+                    <div class="bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                        <span class="text-slate-500">Total Berkas:</span>
+                        <strong id="statTotal" class="text-slate-900 font-semibold ml-1">26</strong>
+                    </div>
+                    <div class="bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                        <span class="text-slate-500">KW5:</span>
+                        <strong id="statKW5" class="text-excelBlue font-semibold ml-1">24</strong>
+                    </div>
+                    <div class="bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                        <span class="text-slate-500">KW6:</span>
+                        <strong id="statKW6" class="text-amber-700 font-semibold ml-1">2</strong>
+                    </div>
+                    <div class="bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md">
+                        <span class="text-slate-500">Total Luas:</span>
+                        <strong id="statLuas" class="text-emerald-700 font-semibold ml-1">0 m²</strong>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Spreadsheet Container -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 flex flex-col">
+        
+        <!-- Notification / Toast Banner -->
+        <div id="toastBanner" class="hidden mb-3 px-4 py-2.5 rounded-lg border text-sm font-medium flex items-center justify-between shadow-sm transition-all">
+            <div class="flex items-center gap-2">
+                <i id="toastIcon" data-lucide="check-circle" class="w-4 h-4"></i>
+                <span id="toastMessage">Pesan notifikasi</span>
+            </div>
+            <button type="button" onclick="hideToast()" class="text-current opacity-70 hover:opacity-100">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+
+        <!-- Excel Table Wrapper -->
+        <div class="bg-white rounded-lg shadow-sm border border-slate-300 overflow-hidden flex flex-col">
+            <!-- Info bar showing active search/filter status -->
+            <div class="bg-slate-50 px-3 py-1.5 border-b border-slate-300 flex items-center justify-between text-xs text-slate-600">
+                <div>
+                    Menampilkan <span id="showingCount" class="font-bold text-slate-900">26</span> dari <span id="totalCount" class="font-bold text-slate-900">26</span> baris data
+                    <span id="activeQueryBadge" class="hidden ml-2 bg-amber-100 text-amber-800 border border-amber-300 px-2 py-0.5 rounded font-medium"></span>
+                </div>
+                <div class="hidden sm:flex items-center gap-3 text-slate-500">
+                    <span class="inline-flex items-center gap-1">
+                        <span class="w-2.5 h-2.5 inline-block bg-green-600 rounded-xs"></span> Format Teks NIB
+                    </span>
+                    <span>•</span>
+                    <button type="button" onclick="confirmResetDefaultData()" class="hover:text-rose-600 underline cursor-pointer">
+                        Kembalikan Data Awal (26 Baris)
+                    </button>
+                </div>
+            </div>
+
+            <!-- Horizontal Scrollable Spreadsheet -->
+            <div class="overflow-x-auto w-full">
+                <table class="w-full excel-grid-table text-sm text-left whitespace-nowrap">
+                    <thead>
+                        <tr class="bg-excelBlue text-white select-none">
+                            <!-- Nomor_Hak -->
+                            <th onclick="handleSort('nomor_hak')" class="py-2 px-3 font-bold cursor-pointer hover:bg-excelBlueDark transition-colors min-w-[175px]">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="mx-auto">Nomor_Hak</span>
+                                    <span id="sort-icon-nomor_hak" class="bg-white/90 text-slate-800 rounded-[2px] w-4 h-4 flex items-center justify-center text-[10px] shadow-xs">▼</span>
+                                </div>
+                            </th>
+                            <!-- NIB -->
+                            <th onclick="handleSort('nib')" class="py-2 px-2.5 font-bold cursor-pointer hover:bg-excelBlueDark transition-colors min-w-[85px]">
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <span class="mx-auto">NIB</span>
+                                    <span id="sort-icon-nib" class="bg-white/90 text-slate-800 rounded-[2px] w-4 h-4 flex items-center justify-center text-[10px] shadow-xs">▼</span>
+                                </div>
+                            </th>
+                            <!-- Luas -->
+                            <th onclick="handleSort('luas')" class="py-2 px-2.5 font-bold cursor-pointer hover:bg-excelBlueDark transition-colors min-w-[85px]">
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <span class="mx-auto">Luas</span>
+                                    <span id="sort-icon-luas" class="bg-white/90 text-slate-800 rounded-[2px] w-4 h-4 flex items-center justify-center text-[10px] shadow-xs">▼</span>
+                                </div>
+                            </th>
+                            <!-- KW -->
+                            <th onclick="handleSort('kw')" class="py-2 px-2.5 font-bold cursor-pointer hover:bg-excelBlueDark transition-colors min-w-[75px]">
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <span class="mx-auto">KW</span>
+                                    <span id="sort-icon-kw" class="bg-white/90 text-slate-800 rounded-[2px] w-4 h-4 flex items-center justify-center text-[10px] shadow-xs">▼</span>
+                                </div>
+                            </th>
+                            <!-- Pemilik_Pertama -->
+                            <th onclick="handleSort('pemilik_pertama')" class="py-2 px-3 font-bold cursor-pointer hover:bg-excelBlueDark transition-colors min-w-[260px]">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span>Pemilik_Pertama</span>
+                                    <span id="sort-icon-pemilik_pertama" class="bg-white/90 text-slate-800 rounded-[2px] px-1 h-4 flex items-center justify-center text-[10px] font-bold shadow-xs">▼↑</span>
+                                </div>
+                            </th>
+                            <!-- Pemilik_Akhir -->
+                            <th onclick="handleSort('pemilik_akhir')" class="py-2 px-3 font-bold cursor-pointer hover:bg-excelBlueDark transition-colors min-w-[260px]">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span>Pemilik_Akhir</span>
+                                    <span id="sort-icon-pemilik_akhir" class="bg-white/90 text-slate-800 rounded-[2px] w-4 h-4 flex items-center justify-center text-[10px] shadow-xs">▼</span>
+                                </div>
+                            </th>
+                            <!-- Aksi -->
+                            <th class="py-2 px-2.5 font-bold text-center w-[76px]">
+                                Aksi
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="bg-white text-slate-950 font-normal">
+                        <!-- Rows rendered dynamically by JS -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Empty Search State -->
+            <div id="emptyState" class="hidden py-12 px-4 text-center bg-white">
+                <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-slate-100 text-slate-400 mb-3">
+                    <i data-lucide="search-x" class="w-6 h-6"></i>
+                </div>
+                <h3 class="text-base font-semibold text-slate-800">Data tidak ditemukan</h3>
+                <p class="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+                    Tidak ada baris data yang cocok dengan kata kunci atau filter yang Anda pilih.
+                </p>
+                <button 
+                    type="button" 
+                    onclick="resetAllFilters()"
+                    class="mt-4 inline-flex items-center gap-1.5 px-4 py-2 bg-excelBlue text-white text-sm font-medium rounded-lg hover:bg-excelBlueDark transition-colors cursor-pointer"
+                >
+                    Reset Pencarian & Filter
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile Reset Link -->
+        <div class="mt-3 sm:hidden text-center">
+            <button type="button" onclick="confirmResetDefaultData()" class="text-xs text-slate-500 hover:text-rose-600 underline">
+                Kembalikan Data Awal (26 Baris)
+            </button>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-3 px-4 mt-auto">
+        <div class="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <div>Sistem Database Pertanahan • Penyimpanan Offline Otomatis (LocalStorage)</div>
+            <div>Klik sel <strong>Nomor Hak</strong> atau <strong>NIB</strong> untuk menyalin cepat ke clipboard</div>
+        </div>
+    </footer>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: TAMBAH / EDIT DATA                                           -->
+    <!-- ===================================================================== -->
+    <div id="addModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl border border-slate-300 w-full max-w-lg overflow-hidden animate-fade-in">
+            <div class="bg-excelBlue px-5 py-3.5 text-white flex items-center justify-between">
+                <h2 id="modalTitle" class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="file-plus" class="w-5 h-5"></i>
+                    <span>Tambah Data Pertanahan</span>
+                </h2>
+                <button type="button" onclick="closeModal('addModal')" class="text-white/80 hover:text-white rounded-lg p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <form id="dataForm" class="p-5 space-y-4">
+                <input type="hidden" id="editRowId" value="">
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                            Nomor Hak <span class="text-rose-500">*</span>
+                        </label>
+                        <input 
+                            type="text" 
+                            id="inputNomorHak" 
+                            required 
+                            placeholder="Contoh: 27.05.08.09.1.00091"
+                            class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-excelBlue focus:border-excelBlue"
+                        >
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                            NIB (Opsional)
+                        </label>
+                        <input 
+                            type="text" 
+                            id="inputNIB" 
+                            placeholder="Contoh: 00016"
+                            class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-excelBlue focus:border-excelBlue"
+                        >
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                                Luas (m²)
+                            </label>
+                            <input 
+                                type="number" 
+                                id="inputLuas" 
+                                placeholder="1686"
+                                class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-excelBlue focus:border-excelBlue"
+                            >
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                                KW <span class="text-rose-500">*</span>
+                            </label>
+                            <select 
+                                id="inputKW" 
+                                class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-excelBlue focus:border-excelBlue"
+                            >
+                                <option value="KW5">KW5</option>
+                                <option value="KW6">KW6</option>
+                                <option value="KW1">KW1</option>
+                                <option value="KW2">KW2</option>
+                                <option value="KW3">KW3</option>
+                                <option value="KW4">KW4</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
+                            Pemilik Pertama <span class="text-rose-500">*</span>
+                        </label>
+                        <input 
+                            type="text" 
+                            id="inputPemilikPertama" 
+                            required 
+                            placeholder="Nama lengkap pemilik pertama"
+                            class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm uppercase focus:outline-none focus:ring-2 focus:ring-excelBlue focus:border-excelBlue"
+                        >
+                    </div>
+
+                    <div class="sm:col-span-2">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
+                                Pemilik Akhir <span class="text-rose-500">*</span>
+                            </label>
+                            <button 
+                                type="button" 
+                                onclick="copyFirstOwnerToLast()"
+                                class="text-xs text-excelBlue hover:underline font-medium cursor-pointer"
+                            >
+                                Sama dengan Pemilik Pertama
+                            </button>
+                        </div>
+                        <input 
+                            type="text" 
+                            id="inputPemilikAkhir" 
+                            required 
+                            placeholder="Nama lengkap pemilik akhir"
+                            class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm uppercase focus:outline-none focus:ring-2 focus:ring-excelBlue focus:border-excelBlue"
+                        >
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
+                    <button 
+                        type="button" 
+                        onclick="closeModal('addModal')"
+                        class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                    <button 
+                        type="submit"
+                        class="px-5 py-2 text-sm font-semibold text-white bg-excelBlue hover:bg-excelBlueDark rounded-lg shadow-sm transition-colors cursor-pointer"
+                    >
+                        Simpan Data
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: IMPORT / PASTE EXCEL (CSV / TSV)                             -->
+    <!-- ===================================================================== -->
+    <div id="importModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl border border-slate-300 w-full max-w-2xl overflow-hidden">
+            <div class="bg-excelBlue px-5 py-3.5 text-white flex items-center justify-between">
+                <h2 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+                    <span>Import File CSV atau Paste Langsung dari Excel</span>
+                </h2>
+                <button type="button" onclick="closeModal('importModal')" class="text-white/80 hover:text-white rounded-lg p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <div class="p-5 space-y-4">
+                <!-- Upload CSV File -->
+                <div class="bg-slate-50 border border-dashed border-slate-300 rounded-lg p-4">
+                    <label class="block text-xs font-semibold text-slate-700 uppercase mb-2">
+                        Opsi 1: Unggah File CSV (.csv / .txt)
+                    </label>
+                    <input 
+                        type="file" 
+                        id="csvFileInput" 
+                        accept=".csv,.txt,.tsv"
+                        onchange="handleFileUpload(event)"
+                        class="block w-full text-sm text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-excelBlue file:text-white hover:file:bg-excelBlueDark cursor-pointer"
+                    >
+                </div>
+
+                <!-- Paste from Excel -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                        Opsi 2: Copy & Paste Baris Tabel Langsung dari Microsoft Excel
+                    </label>
+                    <p class="text-xs text-slate-500 mb-2">
+                        Urutan kolom: <code class="bg-slate-100 px-1 py-0.5 rounded text-slate-800">Nomor_Hak | NIB | Luas | KW | Pemilik_Pertama | Pemilik_Akhir</code>
+                    </p>
+                    <textarea 
+                        id="pasteExcelArea" 
+                        rows="5" 
+                        placeholder="Blok sel di Excel -> tekan Ctrl+C -> klik di sini -> tekan Ctrl+V..."
+                        class="w-full p-3 border border-slate-300 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-excelBlue"
+                    ></textarea>
+                </div>
+
+                <!-- Import Mode -->
+                <div class="flex flex-wrap items-center gap-4 text-sm bg-amber-50 border border-amber-200 p-3 rounded-lg">
+                    <span class="font-semibold text-amber-900 text-xs uppercase">Mode Import:</span>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-800 text-xs font-medium">
+                        <input type="radio" name="importMode" value="append" checked class="text-excelBlue">
+                        <span>Tambahkan ke data yang ada</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-800 text-xs font-medium">
+                        <input type="radio" name="importMode" value="replace" class="text-excelBlue">
+                        <span>Ganti seluruh data saat ini</span>
+                    </label>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
+                    <button 
+                        type="button" 
+                        onclick="closeModal('importModal')"
+                        class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                    <button 
+                        type="button" 
+                        onclick="processPastedExcel()"
+                        class="px-5 py-2 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm cursor-pointer"
+                    >
+                        Proses Data Import
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: PENGATURAN LINK GOOGLE FORM                                  -->
+    <!-- ===================================================================== -->
+    <div id="googleFormModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl border border-slate-300 w-full max-w-md overflow-hidden">
+            <div class="bg-excelBlue px-5 py-3.5 text-white flex items-center justify-between">
+                <h2 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="link" class="w-5 h-5"></i>
+                    <span>Pengaturan Link Google Form</span>
+                </h2>
+                <button type="button" onclick="closeModal('googleFormModal')" class="text-white/80 hover:text-white rounded-lg p-1 cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <form id="googleFormSettingsForm" class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                        URL Google Form Anda
+                    </label>
+                    <input 
+                        type="url" 
+                        id="inputGoogleFormUrl" 
+                        required 
+                        placeholder="https://docs.google.com/forms/d/e/..."
+                        class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-excelBlue"
+                    >
+                    <p class="text-xs text-slate-500 mt-1.5">
+                        Tautan "Link Google Form" di bagian atas halaman akan mengarah langsung ke URL ini saat diklik.
+                    </p>
+                </div>
+
+                <div class="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
+                    <button 
+                        type="button" 
+                        onclick="closeModal('googleFormModal')"
+                        class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                    >
+                        Batal
+                    </button>
+                    <button 
+                        type="submit"
+                        class="px-5 py-2 text-sm font-semibold text-white bg-excelBlue hover:bg-excelBlueDark rounded-lg shadow-sm cursor-pointer"
+                    >
+                        Simpan URL
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 4: KONFIRMASI HAPUS / RESET (PENGGANTI CONFIRM() BROWSER)       -->
+    <!-- ===================================================================== -->
+    <div id="confirmModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-xl shadow-xl border border-slate-300 w-full max-w-sm overflow-hidden p-5">
+            <div class="flex items-start gap-3">
+                <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h3 id="confirmTitle" class="font-bold text-slate-900 text-base">Konfirmasi Hapus</h3>
+                    <p id="confirmMessage" class="text-sm text-slate-600 mt-1">Apakah Anda yakin ingin menghapus data ini?</p>
+                </div>
+            </div>
+            <div class="mt-5 flex items-center justify-end gap-2">
+                <button 
+                    type="button" 
+                    onclick="closeModal('confirmModal')"
+                    class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer"
+                >
+                    Batal
+                </button>
+                <button 
+                    type="button" 
+                    id="confirmActionBtn"
+                    class="px-4 py-2 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm cursor-pointer"
+                >
+                    Ya, Lanjutkan
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. DATA AWAL PERSIS SEPERTI PADA GAMBAR EXCEL (26 BARIS)
+        // =========================================================================
+        const DEFAULT_LAND_DATA = [
+            { id: 1,  nomor_hak: "27.05.08.09.1.00091", nib: "",      luas: "1686", kw: "KW5", pemilik_pertama: "ABDUL KAHFI ISKANDAR ALAM", pemilik_akhir: "ABDUL KAHFI ISKANDAR ALAM" },
+            { id: 2,  nomor_hak: "27.05.08.09.1.00032", nib: "",      luas: "",     kw: "KW6", pemilik_pertama: "ABUHASAN AMORAFI", pemilik_akhir: "ABUHASAN AMORAFI" },
+            { id: 3,  nomor_hak: "27.05.08.09.1.00216", nib: "00016", luas: "166",  kw: "KW5", pemilik_pertama: "AGUSSALIM MELMANBESSY", pemilik_akhir: "AGUSSALIM MELMANBESSY" },
+            { id: 4,  nomor_hak: "27.05.08.09.1.00019", nib: "",      luas: "250",  kw: "KW5", pemilik_pertama: "AISA ARIFIN", pemilik_akhir: "DJAMILA GANI ARIF" },
+            { id: 5,  nomor_hak: "27.05.08.09.1.00011", nib: "00011", luas: "73",   kw: "KW5", pemilik_pertama: "ASAAT ST SINARO", pemilik_akhir: "ASAAT ST SINARO" },
+            { id: 6,  nomor_hak: "27.05.08.09.1.00527", nib: "",      luas: "451",  kw: "KW5", pemilik_pertama: "BAHAR UMAR ISKANDAR ALAM", pemilik_akhir: "BAHAR UMAR ISKANDAR ALAM" },
+            { id: 7,  nomor_hak: "27.05.08.09.1.00217", nib: "",      luas: "318",  kw: "KW5", pemilik_pertama: "DAMRA AHMAD HI. SABTU", pemilik_akhir: "DAMRA AHMAD HI. SABTU" },
+            { id: 8,  nomor_hak: "27.05.08.09.1.00176", nib: "",      luas: "154",  kw: "KW5", pemilik_pertama: "FAHRI BIN USMAN", pemilik_akhir: "FAHRI BIN USMAN" },
+            { id: 9,  nomor_hak: "27.05.08.09.1.00193", nib: "",      luas: "312",  kw: "KW5", pemilik_pertama: "GAMAR SANGADJI", pemilik_akhir: "GAMAR SANGADJI" },
+            { id: 10, nomor_hak: "27.05.08.09.1.00140", nib: "",      luas: "276",  kw: "KW5", pemilik_pertama: "GAMARIA JUSUP", pemilik_akhir: "GAMARIA JUSUP" },
+            { id: 11, nomor_hak: "27.05.08.09.1.00140", nib: "00140", luas: "276",  kw: "KW5", pemilik_pertama: "GAMARIA JUSUP", pemilik_akhir: "GAMARIA JUSUP" },
+            { id: 12, nomor_hak: "27.05.08.09.1.00140", nib: "00140", luas: "276",  kw: "KW5", pemilik_pertama: "GAMARIA JUSUP", pemilik_akhir: "GAMARIA JUSUP" },
+            { id: 13, nomor_hak: "27.05.08.09.1.00042", nib: "",      luas: "236",  kw: "KW5", pemilik_pertama: "HADRA DARWIS", pemilik_akhir: "NURJANA ABUSAMA" },
+            { id: 14, nomor_hak: "27.05.08.09.1.00105", nib: "",      luas: "150",  kw: "KW5", pemilik_pertama: "HAJI MUHAMMAD GAZALI", pemilik_akhir: "NY.HAJJA HAMIDA" },
+            { id: 15, nomor_hak: "27.05.08.09.1.00098", nib: "",      luas: "365",  kw: "KW5", pemilik_pertama: "HJ. ROSMINAR", pemilik_akhir: "HARLIANI HI. ARWI, NIRWANA HI. ARWI, SE" },
+            { id: 16, nomor_hak: "27.05.08.09.1.00257", nib: "",      luas: "182",  kw: "KW5", pemilik_pertama: "HORRI RUSDIYANTO", pemilik_akhir: "HORRI RUSDIYANTO" },
+            { id: 17, nomor_hak: "27.05.08.09.1.00153", nib: "",      luas: "424",  kw: "KW5", pemilik_pertama: "ISMAIL DAUD", pemilik_akhir: "ATIKA DAUD" },
+            { id: 18, nomor_hak: "27.05.08.09.1.00258", nib: "",      luas: "215",  kw: "KW5", pemilik_pertama: "KAIMUDDIN HAMZAH", pemilik_akhir: "KAIMUDDIN HAMZAH" },
+            { id: 19, nomor_hak: "27.05.08.09.1.00526", nib: "",      luas: "202",  kw: "KW5", pemilik_pertama: "M. SALEH GANI ARIF", pemilik_akhir: "M. SALEH GANI ARIF" },
+            { id: 20, nomor_hak: "27.05.08.09.1.00139", nib: "",      luas: "170",  kw: "KW5", pemilik_pertama: "MAHMUD HASAN ARIF", pemilik_akhir: "MAHMUD HASAN ARIF" },
+            { id: 21, nomor_hak: "27.05.08.09.1.00134", nib: "",      luas: "202",  kw: "KW5", pemilik_pertama: "MAHMUD HUSEN", pemilik_akhir: "MAHMUD HUSEN" },
+            { id: 22, nomor_hak: "27.05.08.09.4.00005", nib: "",      luas: "",     kw: "KW6", pemilik_pertama: "PEMERINTAH DAERAH TINGKAT II MALUKU UTARA", pemilik_akhir: "PEMERINTAH DAERAH TINGKAT II MALUKU UTARA" },
+            { id: 23, nomor_hak: "27.05.08.09.1.00162", nib: "",      luas: "427",  kw: "KW5", pemilik_pertama: "SAADA BARMAWI", pemilik_akhir: "SAADA BARMAWI" },
+            { id: 24, nomor_hak: "27.05.08.09.1.00529", nib: "00005", luas: "53",   kw: "KW5", pemilik_pertama: "SANTOSO", pemilik_akhir: "SANTOSO" },
+            { id: 25, nomor_hak: "27.05.08.09.1.00525", nib: "",      luas: "416",  kw: "KW5", pemilik_pertama: "SUDARMA DAUD", pemilik_akhir: "SUDARMA DAUD" },
+            { id: 26, nomor_hak: "27.05.08.09.1.00528", nib: "00004", luas: "233",  kw: "KW5", pemilik_pertama: "SUSNI JALIL", pemilik_akhir: "SUSNI JALIL" }
+        ];
+
+        const STORAGE_KEY = 'pertanahan_excel_data_v1';
+        const GFORM_STORAGE_KEY = 'pertanahan_google_form_url_v1';
+
+        // Application State
+        let landRecords = [];
+        let searchQuery = '';
+        let filterKW = 'ALL';
+        let filterNIB = 'ALL';
+        // Default sort matches the screenshot: sorted ascending by Pemilik_Pertama
+        let sortColumn = 'pemilik_pertama';
+        let sortDirection = 'asc'; // 'asc' | 'desc' | 'none'
+
+        // =========================================================================
+        // 2. INISIALISASI & LOCALSTORAGE
+        // =========================================================================
+        function initApp() {
+            loadDataFromStorage();
+            loadGoogleFormUrl();
+            setupEventListeners();
+            renderTable();
+            lucide.createIcons();
+        }
+
+        function loadDataFromStorage() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        landRecords = parsed;
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error("Gagal membaca localStorage:", e);
+            }
+            // Fallback to default 26 rows
+            landRecords = JSON.parse(JSON.stringify(DEFAULT_LAND_DATA));
+            saveDataToStorage();
+        }
+
+        function saveDataToStorage() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(landRecords));
+            } catch (e) {
+                showToast("Gagal menyimpan ke penyimpanan lokal browser.", "error");
+            }
+        }
+
+        function loadGoogleFormUrl() {
+            const savedUrl = localStorage.getItem(GFORM_STORAGE_KEY);
+            const anchor = document.getElementById('googleFormAnchor');
+            if (savedUrl && anchor) {
+                anchor.href = savedUrl;
+            }
+        }
+
+        // =========================================================================
+        // 3. FILTERING, SORTING & RENDERING TABEL
+        // =========================================================================
+        function getFilteredAndSortedData() {
+            let result = [...landRecords];
+
+            // 1. Search filter across all columns
+            if (searchQuery.trim() !== '') {
+                const q = searchQuery.toLowerCase().trim();
+                result = result.filter(row => {
+                    return (
+                        (row.nomor_hak && row.nomor_hak.toLowerCase().includes(q)) ||
+                        (row.nib && row.nib.toLowerCase().includes(q)) ||
+                        (row.luas && String(row.luas).toLowerCase().includes(q)) ||
+                        (row.kw && row.kw.toLowerCase().includes(q)) ||
+                        (row.pemilik_pertama && row.pemilik_pertama.toLowerCase().includes(q)) ||
+                        (row.pemilik_akhir && row.pemilik_akhir.toLowerCase().includes(q))
+                    );
+                });
+            }
+
+            // 2. KW Filter
+            if (filterKW !== 'ALL') {
+                result = result.filter(row => (row.kw || '').toUpperCase() === filterKW);
+            }
+
+            // 3. NIB Filter
+            if (filterNIB === 'FILLED') {
+                result = result.filter(row => row.nib && row.nib.trim() !== '');
+            } else if (filterNIB === 'EMPTY') {
+                result = result.filter(row => !row.nib || row.nib.trim() === '');
+            }
+
+            // 4. Sorting
+            if (sortColumn && sortDirection !== 'none') {
+                result.sort((a, b) => {
+                    let valA = a[sortColumn] ?? '';
+                    let valB = b[sortColumn] ?? '';
+
+                    // Numeric sorting for Luas
+                    if (sortColumn === 'luas') {
+                        const numA = valA === '' ? -1 : parseFloat(valA);
+                        const numB = valB === '' ? -1 : parseFloat(valB);
+                        return sortDirection === 'asc' ? numA - numB : numB - numA;
+                    }
+
+                    // String sorting
+                    valA = String(valA).toLowerCase();
+                    valB = String(valB).toLowerCase();
+                    if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
+                    if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
+                    return 0;
+                });
+            }
+
+            return result;
+        }
+
+        function updateSortIcons() {
+            const cols = ['nomor_hak', 'nib', 'luas', 'kw', 'pemilik_pertama', 'pemilik_akhir'];
+            cols.forEach(col => {
+                const el = document.getElementById(`sort-icon-${col}`);
+                if (!el) return;
+                if (col === sortColumn) {
+                    el.classList.remove('w-4');
+                    el.classList.add('px-1', 'font-bold');
+                    el.textContent = sortDirection === 'asc' ? '▼↑' : '▲↓';
+                } else {
+                    el.classList.add('w-4');
+                    el.classList.remove('px-1', 'font-bold');
+                    el.textContent = '▼';
+                }
+            });
+        }
+
+        function handleSort(column) {
+            if (sortColumn === column) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = column;
+                sortDirection = 'asc';
+            }
+            updateSortIcons();
+            renderTable();
+        }
+
+        function highlightMatch(text, query) {
+            if (!text) return '';
+            const safeText = escapeHtml(String(text));
+            if (!query || query.trim() === '') return safeText;
+            
+            const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(`(${escapedQuery})`, 'gi');
+            return safeText.replace(regex, '<mark class="bg-amber-200 text-slate-950 px-0.5 rounded-xs">$1</mark>');
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('tableBody');
+            const emptyState = document.getElementById('emptyState');
+            const filteredData = getFilteredAndSortedData();
+
+            // Update Stats & Counters
+            updateStatistics(filteredData);
+            updateSortIcons();
+
+            if (filteredData.length === 0) {
+                tbody.innerHTML = '';
+                emptyState.classList.remove('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+
+            const rowsHtml = filteredData.map(row => {
+                const hasNIB = row.nib && row.nib.trim() !== '';
+                const nibClass = hasNIB ? 'excel-green-triangle' : '';
+                const kwBadgeClass = row.kw === 'KW6' 
+                    ? 'text-amber-900 font-medium' 
+                    : 'text-slate-950';
+
+                return `
+                    <tr class="transition-colors group">
+                        <!-- Nomor_Hak -->
+                        <td 
+                            onclick="copyCellText('${escapeHtml(row.nomor_hak)}', 'Nomor Hak')" 
+                            title="Klik untuk menyalin Nomor Hak"
+                            class="py-1.5 px-3 text-center font-mono text-[13px] tracking-tight cursor-pointer hover:bg-sky-50"
+                        >
+                            ${highlightMatch(row.nomor_hak, searchQuery)}
+                        </td>
+
+                        <!-- NIB (with Excel green corner triangle if filled) -->
+                        <td 
+                            onclick="${hasNIB ? `copyCellText('${escapeHtml(row.nib)}', 'NIB')` : ''}" 
+                            title="${hasNIB ? 'Klik untuk menyalin NIB' : 'NIB Kosong'}"
+                            class="py-1.5 px-2.5 text-center font-mono text-[13px] ${nibClass} ${hasNIB ? 'cursor-pointer hover:bg-sky-50' : ''}"
+                        >
+                            ${highlightMatch(row.nib, searchQuery)}
+                        </td>
+
+                        <!-- Luas -->
+                        <td class="py-1.5 px-2.5 text-center text-[13px] tabular-nums">
+                            ${highlightMatch(row.luas, searchQuery)}
+                        </td>
+
+                        <!-- KW -->
+                        <td class="py-1.5 px-2.5 text-center text-[13px] ${kwBadgeClass}">
+                            ${highlightMatch(row.kw, searchQuery)}
+                        </td>
+
+                        <!-- Pemilik_Pertama -->
+                        <td class="py-1.5 px-3 text-left text-[13px] uppercase">
+                            ${highlightMatch(row.pemilik_pertama, searchQuery)}
+                        </td>
+
+                        <!-- Pemilik_Akhir -->
+                        <td class="py-1.5 px-3 text-left text-[13px] uppercase">
+                            ${highlightMatch(row.pemilik_akhir, searchQuery)}
+                        </td>
+
+                        <!-- Aksi -->
+                        <td class="py-1 px-2 text-center">
+                            <div class="inline-flex items-center justify-center gap-1">
+                                <button 
+                                    type="button" 
+                                    onclick="openEditModal(${row.id})" 
+                                    title="Edit baris ini"
+                                    class="p-1 text-slate-500 hover:text-excelBlue hover:bg-blue-50 rounded transition-colors cursor-pointer"
+                                >
+                                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                                </button>
+                                <button 
+                                    type="button" 
+                                    onclick="confirmDeleteRow(${row.id})" 
+                                    title="Hapus baris ini"
+                                    class="p-1 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+                                >
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            tbody.innerHTML = rowsHtml;
+            lucide.createIcons();
+        }
+
+        function updateStatistics(filteredData) {
+            const totalAll = landRecords.length;
+            const totalFiltered = filteredData.length;
+
+            // Calculate stats based on currently filtered view
+            let kw5Count = 0;
+            let kw6Count = 0;
+            let totalLuas = 0;
+
+            filteredData.forEach(item => {
+                if ((item.kw || '').toUpperCase() === 'KW5') kw5Count++;
+                if ((item.kw || '').toUpperCase() === 'KW6') kw6Count++;
+                const luasVal = parseFloat(item.luas);
+                if (!isNaN(luasVal)) totalLuas += luasVal;
+            });
+
+            document.getElementById('statTotal').textContent = totalFiltered;
+            document.getElementById('statKW5').textContent = kw5Count;
+            document.getElementById('statKW6').textContent = kw6Count;
+            document.getElementById('statLuas').textContent = totalLuas.toLocaleString('id-ID') + ' m²';
+
+            document.getElementById('showingCount').textContent = totalFiltered;
+            document.getElementById('totalCount').textContent = totalAll;
+
+            // Update filter badges & reset button visibility
+            const isFiltered = searchQuery.trim() !== '' || filterKW !== 'ALL' || filterNIB !== 'ALL';
+            const resetBtn = document.getElementById('resetFiltersBtn');
+            const clearSearchBtn = document.getElementById('clearSearchBtn');
+            const activeQueryBadge = document.getElementById('activeQueryBadge');
+
+            if (searchQuery.trim() !== '') {
+                clearSearchBtn.classList.remove('hidden');
+                activeQueryBadge.classList.remove('hidden');
+                activeQueryBadge.textContent = `Filter: "${searchQuery.trim()}"`;
+            } else {
+                clearSearchBtn.classList.add('hidden');
+                activeQueryBadge.classList.add('hidden');
+            }
+
+            if (isFiltered) {
+                resetBtn.classList.remove('hidden');
+            } else {
+                resetBtn.classList.add('hidden');
+            }
+        }
+
+        // =========================================================================
+        // 4. EVENT LISTENERS (SEARCH, FILTER, FORM SUBMIT)
+        // =========================================================================
+        function setupEventListeners() {
+            const searchInput = document.getElementById('searchInput');
+            const searchBtn = document.getElementById('searchBtn');
+            const clearSearchBtn = document.getElementById('clearSearchBtn');
+            const filterKWSelect = document.getElementById('filterKW');
+            const filterNIBSelect = document.getElementById('filterNIB');
+
+            // Real-time search
+            searchInput.addEventListener('input', (e) => {
+                searchQuery = e.target.value;
+                renderTable();
+            });
+
+            searchBtn.addEventListener('click', () => {
+                searchQuery = searchInput.value;
+                renderTable();
+                searchInput.focus();
+            });
+
+            clearSearchBtn.addEventListener('click', () => {
+                searchQuery = '';
+                searchInput.value = '';
+                renderTable();
+                searchInput.focus();
+            });
+
+            filterKWSelect.addEventListener('change', (e) => {
+                filterKW = e.target.value;
+                renderTable();
+            });
+
+            filterNIBSelect.addEventListener('change', (e) => {
+                filterNIB = e.target.value;
+                renderTable();
+            });
+
+            // Add / Edit Form Submit
+            document.getElementById('dataForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                saveRecordFromForm();
+            });
+
+            // Google Form URL Settings Submit
+            document.getElementById('googleFormSettingsForm').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const url = document.getElementById('inputGoogleFormUrl').value.trim();
+                if (url) {
+                    localStorage.setItem(GFORM_STORAGE_KEY, url);
+                    document.getElementById('googleFormAnchor').href = url;
+                    closeModal('googleFormModal');
+                    showToast("URL Google Form berhasil diperbarui!", "success");
+                }
+            });
+        }
+
+        function resetAllFilters() {
+            searchQuery = '';
+            filterKW = 'ALL';
+            filterNIB = 'ALL';
+            document.getElementById('searchInput').value = '';
+            document.getElementById('filterKW').value = 'ALL';
+            document.getElementById('filterNIB').value = 'ALL';
+            renderTable();
+        }
+
+        // =========================================================================
+        // 5. CRUD OPERATIONS (TAMBAH, EDIT, HAPUS, RESET)
+        // =========================================================================
+        function openEditModal(id) {
+            const record = landRecords.find(r => r.id === id);
+            if (!record) return;
+
+            document.getElementById('modalTitle').innerHTML = `
+                <i data-lucide="pencil" class="w-5 h-5"></i>
+                <span>Edit Data Pertanahan</span>
+            `;
+            document.getElementById('editRowId').value = record.id;
+            document.getElementById('inputNomorHak').value = record.nomor_hak || '';
+            document.getElementById('inputNIB').value = record.nib || '';
+            document.getElementById('inputLuas').value = record.luas || '';
+            document.getElementById('inputKW').value = record.kw || 'KW5';
+            document.getElementById('inputPemilikPertama').value = record.pemilik_pertama || '';
+            document.getElementById('inputPemilikAkhir').value = record.pemilik_akhir || '';
+
+            openModal('addModal');
+            lucide.createIcons();
+        }
+
+        function saveRecordFromForm() {
+            const editId = document.getElementById('editRowId').value;
+            const nomorHak = document.getElementById('inputNomorHak').value.trim();
+            const nib = document.getElementById('inputNIB').value.trim();
+            const luas = document.getElementById('inputLuas').value.trim();
+            const kw = document.getElementById('inputKW').value.trim().toUpperCase();
+            const pemilikPertama = document.getElementById('inputPemilikPertama').value.trim().toUpperCase();
+            const pemilikAkhir = document.getElementById('inputPemilikAkhir').value.trim().toUpperCase();
+
+            if (!nomorHak || !pemilikPertama || !pemilikAkhir) {
+                showToast("Harap lengkapi Nomor Hak, Pemilik Pertama, dan Pemilik Akhir.", "error");
+                return;
+            }
+
+            if (editId) {
+                // Update existing
+                const idx = landRecords.findIndex(r => r.id === Number(editId));
+                if (idx !== -1) {
+                    landRecords[idx] = {
+                        ...landRecords[idx],
+                        nomor_hak: nomorHak,
+                        nib: nib,
+                        luas: luas,
+                        kw: kw,
+                        pemilik_pertama: pemilikPertama,
+                        pemilik_akhir: pemilikAkhir
+                    };
+                    showToast("Perubahan data berhasil disimpan.", "success");
+                }
+            } else {
+                // Create new
+                const newId = landRecords.length > 0 ? Math.max(...landRecords.map(r => r.id)) + 1 : 1;
+                landRecords.push({
+                    id: newId,
+                    nomor_hak: nomorHak,
+                    nib: nib,
+                    luas: luas,
+                    kw: kw,
+                    pemilik_pertama: pemilikPertama,
+                    pemilik_akhir: pemilikAkhir
+                });
+                showToast("Data baru berhasil ditambahkan ke tabel.", "success");
+            }
+
+            saveDataToStorage();
+            renderTable();
+            closeModal('addModal');
+            resetFormFields();
+        }
+
+        function resetFormFields() {
+            document.getElementById('editRowId').value = '';
+            document.getElementById('dataForm').reset();
+            document.getElementById('modalTitle').innerHTML = `
+                <i data-lucide="file-plus" class="w-5 h-5"></i>
+                <span>Tambah Data Pertanahan</span>
+            `;
+        }
+
+        function copyFirstOwnerToLast() {
+            const first = document.getElementById('inputPemilikPertama').value;
+            document.getElementById('inputPemilikAkhir').value = first;
+        }
+
+        function confirmDeleteRow(id) {
+            const record = landRecords.find(r => r.id === id);
+            if (!record) return;
+
+            document.getElementById('confirmTitle').textContent = "Hapus Baris Data?";
+            document.getElementById('confirmMessage').textContent = `Anda akan menghapus data Nomor Hak "${record.nomor_hak}" atas nama ${record.pemilik_pertama}.`;
+            
+            const actionBtn = document.getElementById('confirmActionBtn');
+            actionBtn.onclick = () => {
+                landRecords = landRecords.filter(r => r.id !== id);
+                saveDataToStorage();
+                renderTable();
+                closeModal('confirmModal');
+                showToast("Baris data telah dihapus.", "success");
+            };
+
+            openModal('confirmModal');
+        }
+
+        function confirmResetDefaultData() {
+            document.getElementById('confirmTitle').textContent = "Kembalikan Data Awal?";
+            document.getElementById('confirmMessage').textContent = "Seluruh perubahan atau data tambahan Anda akan diganti kembali ke 26 baris data awal seperti pada gambar Excel.";
+            
+            const actionBtn = document.getElementById('confirmActionBtn');
+            actionBtn.onclick = () => {
+                landRecords = JSON.parse(JSON.stringify(DEFAULT_LAND_DATA));
+                saveDataToStorage();
+                resetAllFilters();
+                closeModal('confirmModal');
+                showToast("Data berhasil dikembalikan ke 26 baris awal.", "success");
+            };
+
+            openModal('confirmModal');
+        }
+
+        // =========================================================================
+        // 6. IMPORT & EXPORT CSV / EXCEL
+        // =========================================================================
+        function exportToCSV() {
+            const dataToExport = getFilteredAndSortedData();
+            if (dataToExport.length === 0) {
+                showToast("Tidak ada data untuk diexport.", "error");
+                return;
+            }
+
+            const headers = ["Nomor_Hak", "NIB", "Luas", "KW", "Pemilik_Pertama", "Pemilik_Akhir"];
+            const csvRows = [headers.join(",")];
+
+            dataToExport.forEach(row => {
+                const values = [
+                    `"${(row.nomor_hak || '').replace(/"/g, '""')}"`,
+                    `"${(row.nib || '').replace(/"/g, '""')}"`,
+                    `"${(row.luas || '').replace(/"/g, '""')}"`,
+                    `"${(row.kw || '').replace(/"/g, '""')}"`,
+                    `"${(row.pemilik_pertama || '').replace(/"/g, '""')}"`,
+                    `"${(row.pemilik_akhir || '').replace(/"/g, '""')}"`
+                ];
+                csvRows.push(values.join(","));
+            });
+
+            // Add UTF-8 BOM so Excel opens Indonesian characters & leading zeros cleanly
+            const csvString = "\uFEFF" + csvRows.join("\n");
+            const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            
+            const link = document.createElement("a");
+            const dateStr = new Date().toISOString().slice(0, 10);
+            link.setAttribute("href", url);
+            link.setAttribute("download", `Data_Pertanahan_${dateStr}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+
+            showToast(`Berhasil mengunduh ${dataToExport.length} baris ke file CSV.`, "success");
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                document.getElementById('pasteExcelArea').value = e.target.result;
+                showToast("File terbaca. Klik 'Proses Data Import' untuk memasukkan ke tabel.", "success");
+            };
+            reader.readAsText(file);
+        }
+
+        function parseDelimitedLine(line, delimiter) {
+            if (delimiter === '\t') {
+                return line.split('\t').map(s => s.trim());
+            }
+            // Handle CSV quotes properly
+            const result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < line.length; i++) {
+                const char = line[i];
+                if (char === '"') {
+                    inQuotes = !inQuotes;
+                } else if (char === delimiter && !inQuotes) {
+                    result.push(current.trim());
+                    current = '';
+                } else {
+                    current += char;
+                }
+            }
+            result.push(current.trim());
+            return result;
+        }
+
+        function processPastedExcel() {
+            const rawText = document.getElementById('pasteExcelArea').value.trim();
+            if (!rawText) {
+                showToast("Silakan tempel data dari Excel atau unggah file CSV terlebih dahulu.", "error");
+                return;
+            }
+
+            const lines = rawText.split(/\r?\n/).filter(l => l.trim() !== '');
+            if (lines.length === 0) return;
+
+            // Detect delimiter (Tab from Excel copy-paste, Semicolon, or Comma)
+            const firstLine = lines[0];
+            let delimiter = '\t';
+            if (!firstLine.includes('\t')) {
+                delimiter = firstLine.includes(';') ? ';' : ',';
+            }
+
+            const parsedRows = [];
+            let nextId = landRecords.length > 0 ? Math.max(...landRecords.map(r => r.id)) + 1 : 1;
+
+            lines.forEach((line, index) => {
+                const cols = parseDelimitedLine(line, delimiter);
+                // Skip header row if detected
+                if (index === 0 && cols[0] && cols[0].toLowerCase().includes('nomor')) {
+                    return;
+                }
+                if (cols.length >= 2 && cols[0] !== '') {
+                    parsedRows.push({
+                        id: nextId++,
+                        nomor_hak: cols[0] || '',
+                        nib: cols[1] || '',
+                        luas: cols[2] || '',
+                        kw: (cols[3] || 'KW5').toUpperCase(),
+                        pemilik_pertama: (cols[4] || '').toUpperCase(),
+                        pemilik_akhir: (cols[5] || cols[4] || '').toUpperCase()
+                    });
+                }
+            });
+
+            if (parsedRows.length === 0) {
+                showToast("Format data tidak dikenali. Pastikan minimal terdapat kolom Nomor Hak dan Nama.", "error");
+                return;
+            }
+
+            const mode = document.querySelector('input[name="importMode"]:checked').value;
+            if (mode === 'replace') {
+                landRecords = parsedRows;
+            } else {
+                landRecords = [...landRecords, ...parsedRows];
+            }
+
+            saveDataToStorage();
+            renderTable();
+            document.getElementById('pasteExcelArea').value = '';
+            document.getElementById('csvFileInput').value = '';
+            closeModal('importModal');
+            showToast(`Berhasil mengimpor ${parsedRows.length} baris data.`, "success");
+        }
+
+        // =========================================================================
+        // 7. UTILITIES (MODAL, TOAST, CLIPBOARD, ESCAPE HTML)
+        // =========================================================================
+        function openModal(modalId) {
+            if (modalId === 'addModal' && document.getElementById('editRowId').value === '') {
+                resetFormFields();
+            }
+            const modal = document.getElementById(modalId);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        }
+
+        function closeModal(modalId) {
+            const modal = document.getElementById(modalId);
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            if (modalId === 'addModal') {
+                document.getElementById('editRowId').value = '';
+            }
+        }
+
+        function openGoogleFormSettings() {
+            const currentUrl = document.getElementById('googleFormAnchor').href;
+            document.getElementById('inputGoogleFormUrl').value = currentUrl;
+            openModal('googleFormModal');
+        }
+
+        function copyCellText(text, label) {
+            if (!text) return;
+            const tempInput = document.createElement('textarea');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try {
+                document.execCommand('copy');
+                showToast(`${label} "${text}" disalin ke clipboard.`, "success");
+            } catch (err) {
+                showToast("Gagal menyalin teks.", "error");
+            }
+            document.body.removeChild(tempInput);
+        }
+
+        let toastTimeout;
+        function showToast(message, type = 'success') {
+            const banner = document.getElementById('toastBanner');
+            const msgEl = document.getElementById('toastMessage');
+            const iconEl = document.getElementById('toastIcon');
+
+            banner.className = 'mb-3 px-4 py-2.5 rounded-lg border text-sm font-medium flex items-center justify-between shadow-sm transition-all';
+            
+            if (type === 'error') {
+                banner.classList.add('bg-rose-50', 'border-rose-300', 'text-rose-800');
+                iconEl.setAttribute('data-lucide', 'alert-circle');
+            } else {
+                banner.classList.add('bg-emerald-50', 'border-emerald-300', 'text-emerald-800');
+                iconEl.setAttribute('data-lucide', 'check-circle');
+            }
+
+            msgEl.textContent = message;
+            banner.classList.remove('hidden');
+            lucide.createIcons();
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                hideToast();
+            }, 3500);
+        }
+
+        function hideToast() {
+            document.getElementById('toastBanner').classList.add('hidden');
+        }
+
+        function escapeHtml(str) {
+            if (str === null || str === undefined) return '';
+            return String(str)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        // Start application on page load
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
